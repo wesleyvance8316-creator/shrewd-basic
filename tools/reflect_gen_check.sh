@@ -34,9 +34,17 @@ compile_smoke() {
         -o "$1/smoke"
 }
 
+check_guard() {
+    # $1 = generated header, $2 = expected include-guard macro
+    grep -q "^#ifndef $2\$" "$1"
+    grep -q "^#define $2\$" "$1"
+    grep -q "^#endif /\* $2 \*/\$" "$1"
+}
+
 # --- lex backend: sample header -------------------------------------------
 mkdir "$work/lex"
 python3 "$here/reflect_gen.py" "$here/reflect_gen_sample.h" -o "$work/lex/generated"
+check_guard "$work/lex/generated.h" GENERATED_H
 compile_smoke "$work/lex" "$here/reflect_gen_smoke.c"
 "$work/lex/smoke"
 
@@ -81,6 +89,7 @@ compile_smoke "$work/ann" "$here/reflect_gen_ann_smoke.c"
 mkdir "$work/json"
 python3 "$here/reflect_gen.py" "$here/reflect_gen_sample_json.h" \
     -o "$work/json/generated"
+check_guard "$work/json/generated_json.h" GENERATED_JSON_H
 grep -q 'SHREWD_BASIC_JSON_KEY(name, "full_name", "nameID")' "$work/json/generated_json.c"
 grep -q 'SHREWD_BASIC_JSON_REQUIRED(name)' "$work/json/generated_json.c"
 grep -q 'SHREWD_BASIC_JSON_DEFAULT_STR(name, "anonymous")' "$work/json/generated_json.c"
@@ -125,6 +134,7 @@ mkdir -p "$work/dbus/include/shrewd-basic/config"
 printf '#define SHREWD_BASIC_FORMAT_JSON 1\n' > "$work/dbus/include/shrewd-basic/config/config.h"
 python3 "$here/reflect_gen.py" "$here/reflect_gen_sample_dbus.h" \
     -o "$work/dbus/generated"
+check_guard "$work/dbus/generated_dbus.h" GENERATED_DBUS_H
 grep -q 'sample_dbus_mounts\[\]' "$work/dbus/generated_dbus.h"
 grep -q 'int sample_dbus_mount_all(shrewd_basic_dbus_t \*bus' "$work/dbus/generated_dbus.h"
 grep -q '{"/config/user", {.type = &db_user_t_reflect, .store = SHREWD_BASIC_DBUS_STORE_OWNED}}' \
@@ -217,6 +227,7 @@ fi
 mkdir -p "$work/xml"
 python3 "$here/reflect_gen.py" "$here/reflect_gen_sample_xml.h" \
     -o "$work/xml/generated"
+check_guard "$work/xml/generated_xml.h" GENERATED_XML_H
 grep -q 'const shrewd_basic_xml_policy_t cfg_t_xml_policy\[\] = {' "$work/xml/generated_xml.c"
 grep -q '{"name", "id", 1, SHREWD_BASIC_XML_REQUIRED},' "$work/xml/generated_xml.c"
 grep -q '{"secret", NULL, 0, SHREWD_BASIC_XML_HIDDEN},' "$work/xml/generated_xml.c"
