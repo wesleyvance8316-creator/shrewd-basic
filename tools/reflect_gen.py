@@ -32,7 +32,9 @@ Usage:
     python3 reflect_gen.py input.h --backend dwarf --layout [--json]
 
 Writes stub.h (TYPE_DECLARE for every generated type) and stub.c (the
-DEFINEs); the stub defaults to the input file's base name. The library
+DEFINEs); the stub defaults to the input file's base name. Every
+generated header sits behind an #ifndef/#define/#endif include guard
+derived from its file name (stub.h -> STUB_H). The library
 itself never needs this tool - it is an optional authoring aid.
 """
 
@@ -1816,6 +1818,22 @@ def schema_dump_stub(input_name, ann, selected, plan, stub_base):
     return "\n".join(lines) + "\n"
 
 
+def header_guard(path):
+    """Include-guard macro for a generated header: the file's basename
+    uppercased with every non-identifier character folded to _
+    (stub.h -> STUB_H, stub_json.h -> STUB_JSON_H)."""
+    token = re.sub(r"[^0-9A-Za-z]", "_", os.path.basename(path)).upper()
+    return ("_" + token) if token[0].isdigit() else token
+
+
+def guarded_header(body_h, path):
+    """Wrap a generated header body in #ifndef/#define/#endif so repeated
+    inclusion is a no-op."""
+    guard = header_guard(path)
+    return "#ifndef %s\n#define %s\n\n%s\n#endif /* %s */\n" \
+        % (guard, guard, body_h, guard)
+
+
 def generate(parser, input_name, ann, selected, fingerprint=None, layout=None):
     """Emit the stub pair for the selected types (strict opt-in).
     fingerprint (dwarf backend) pins the toolchain in the header;
@@ -2160,22 +2178,22 @@ def main():
     with open(stub + ".c", "w", encoding="utf-8") as handle:
         handle.write(body_c)
     with open(stub + ".h", "w", encoding="utf-8") as handle:
-        handle.write(body_h)
+        handle.write(guarded_header(body_h, stub + ".h"))
     if plan:
         with open(stub + "_json.c", "w", encoding="utf-8") as handle:
             handle.write(json_c)
         with open(stub + "_json.h", "w", encoding="utf-8") as handle:
-            handle.write(json_h)
+            handle.write(guarded_header(json_h, stub + "_json.h"))
     if ann.xml_types:
         with open(stub + "_xml.c", "w", encoding="utf-8") as handle:
             handle.write(xml_c)
         with open(stub + "_xml.h", "w", encoding="utf-8") as handle:
-            handle.write(xml_h)
+            handle.write(guarded_header(xml_h, stub + "_xml.h"))
     if ann.dbus_mounts:
         with open(stub + "_dbus.c", "w", encoding="utf-8") as handle:
             handle.write(dbus_c)
         with open(stub + "_dbus.h", "w", encoding="utf-8") as handle:
-            handle.write(dbus_h)
+            handle.write(guarded_header(dbus_h, stub + "_dbus.h"))
     if args.schema_dump:
         with open(stub + "_schema_dump.c", "w", encoding="utf-8") as handle:
             handle.write(schema_c)
