@@ -27,6 +27,7 @@
  */
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include "shrewd-basic/platform/error.h"
 
@@ -47,10 +48,24 @@ typedef void (*shrewd_basic_reflect_watch_fn)(void *ctx,
                                               const void *new_value,
                                               size_t size);
 
+/**
+ * A bindable value cell: "where the data lives + how wide + who is
+ * subscribed to it". The handle the whole reactive layer keys on.
+ *
+ * Two ways to hold the data — the caller picks one per ref:
+ *   - **bind**  borrow external memory; the caller owns the bytes;
+ *   - **own**   the ref allocates and frees the bytes; the caller never
+ *               touches a raw pointer, so it cannot leak or dangle.
+ *
+ * Placement does not matter, **lifetime does**: a ref must outlive every
+ * binding that points at it (bindings hold `ref *`). Embedding a ref in a
+ * caller-held struct is the usual choice; a function-local ref is not.
+ */
 struct shrewd_basic_reflect_ref {
-    void *slot;       /**< Value storage, caller-owned @c size bytes. */
-    size_t size;      /**< Value width in bytes. */
+    void *slot;       /**< Value storage. `bind`: caller-owned. `own`: ref-owned. */
+    size_t size;      /**< Value width in bytes — part of the ref's identity. */
     void *react_subs; /**< internal: subscriber edges. */
+    int react_owned;  /**< internal: 1 = `slot` was allocated by `own`, free it. */
 };
 
 struct shrewd_basic_reflect_effect {
@@ -79,6 +94,53 @@ struct shrewd_basic_reflect_watch {
 
 /* --- ref: value cell + subscriber list ---------------------------------- */
 
+/** Value width in bytes (0 if @p ref is NULL). */
+size_t shrewd_basic_reflect_ref_size(const shrewd_basic_reflect_ref_t *ref);
+
+/**
+ * **Borrow** external storage: the bytes at @p slot stay the caller's,
+ * and so does their lifetime.
+ *
+ * @param ref  caller-embedded ref object.
+ * @param slot @c size readable/writable bytes owned by the caller.
+ * @param size value width in bytes; must be > 0.
+ * @return `SHREWD_BASIC_ERR_OK`, or `SHREWD_BASIC_ERR_ARG_INVALID`.
+ */
+int shrewd_basic_reflect_ref_bind(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size);
+
+/**
+ * **Own** the data: the ref allocates @c size bytes and frees them on
+ * `shrewd_basic_reflect_ref_dispose()`. The caller touches the value only
+ * through `ref_set` / `ref_get`, so it can neither leak nor dangle it.
+ *
+ * @return `SHREWD_BASIC_ERR_OK`, `SHREWD_BASIC_ERR_ARG_INVALID`, or
+ *         `SHREWD_BASIC_ERR_MEM_NOMEM`.
+ */
+int shrewd_basic_reflect_ref_own(shrewd_basic_reflect_ref_t *ref, size_t size);
+
+/**
+ * Re-point a **bound** ref at different storage (the widget tree stays,
+ * only the data source changes). Notifies subscribers afterwards — the
+ * value they read is no longer the one they had.
+ *
+ * Only meaningful for `bind`; an `own`ed ref owns its bytes and has no
+ * "somewhere else" to point at.
+ *
+ * @return `SHREWD_BASIC_ERR_OK`, `SHREWD_BASIC_ERR_ARG_INVALID`, or
+ *         `SHREWD_BASIC_ERR_REFLECT_MISMATCH` if @p size differs.
+ */
+int shrewd_basic_reflect_ref_rebind(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size);
+
+/**
+ * Release internally-owned data. **No-op for `bind`** — borrowed bytes are
+ * not the ref's to free. Idempotent.
+ */
+void shrewd_basic_reflect_ref_dispose(shrewd_basic_reflect_ref_t *ref);
+
+/**
+ * @deprecated Use `shrewd_basic_reflect_ref_bind()`. Same behaviour, but
+ * the old name hides who owns the bytes.
+ */
 int shrewd_basic_reflect_ref_init(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size);
 
 /**
@@ -91,7 +153,24 @@ int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *va
  * Read the current value AND register the running effect as a
  * subscriber (outside an effect run this is a plain read).
  */
+/**
+ * Read the current value AND register the running effect as a subscriber
+ * (outside an effect run this is a plain read).
+ *
+ * @return the ref's storage — **treat it as read-only**; writing through
+ *         it does not notify anyone. Use `ref_set` to change the value.
+ */
 const void *shrewd_basic_reflect_ref_get(shrewd_basic_reflect_ref_t *ref);
+
+/* --- scalar shortcuts: skip the sizeof/cast ceremony ------------------- */
+
+/** Write an `int32_t`. @return `SHREWD_BASIC_ERR_REFLECT_MISMATCH` if the ref is not 4 bytes. */
+int shrewd_basic_reflect_ref_set_i32(shrewd_basic_reflect_ref_t *ref, int32_t value);
+/** Read as `int32_t`; 0 if the ref is not 4 bytes. */
+int32_t shrewd_basic_reflect_ref_get_i32(shrewd_basic_reflect_ref_t *ref);
+
+int shrewd_basic_reflect_ref_set_u32(shrewd_basic_reflect_ref_t *ref, uint32_t value);
+uint32_t shrewd_basic_reflect_ref_get_u32(shrewd_basic_reflect_ref_t *ref);
 
 /* --- effect: auto-tracked re-computation -------------------------------- */
 

@@ -129,14 +129,67 @@ static int react_effect_run(shrewd_basic_reflect_effect_t *effect) {
 
 /* --- ref ---------------------------------------------------------------- */
 
-int shrewd_basic_reflect_ref_init(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size) {
+size_t shrewd_basic_reflect_ref_size(const shrewd_basic_reflect_ref_t *ref) {
+    return (NULL != ref) ? ref->size : 0;
+}
+
+int shrewd_basic_reflect_ref_bind(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size) {
     if ((NULL == ref) || (NULL == slot) || (0 == size)) {
         return SHREWD_BASIC_ERR_ARG_INVALID;
     }
     ref->slot = slot;
     ref->size = size;
-    ref->react_subs = NULL;
+    ref->react_subs = NULL; /* 初始化:清订阅链。保留订阅的是 rebind */
+    ref->react_owned = 0;
     return SHREWD_BASIC_ERR_OK;
+}
+
+int shrewd_basic_reflect_ref_own(shrewd_basic_reflect_ref_t *ref, size_t size) {
+    if ((NULL == ref) || (0 == size)) {
+        return SHREWD_BASIC_ERR_ARG_INVALID;
+    }
+    void *slot = NULL;
+    if (SHREWD_BASIC_ERR_OK != shrewd_basic_platform_calloc(&slot, 1, size)) {
+        return SHREWD_BASIC_ERR_MEM_NOMEM;
+    }
+    ref->slot = slot;
+    ref->size = size;
+    ref->react_subs = NULL;
+    ref->react_owned = 1;
+    return SHREWD_BASIC_ERR_OK;
+}
+
+int shrewd_basic_reflect_ref_rebind(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size) {
+    if ((NULL == ref) || (NULL == slot) || (0 == size)) {
+        return SHREWD_BASIC_ERR_ARG_INVALID;
+    }
+    if (size != ref->size) {
+        return SHREWD_BASIC_ERR_REFLECT_MISMATCH; /* 宽度是 ref 身份的一部分 */
+    }
+    if (0 != ref->react_owned) {
+        return SHREWD_BASIC_ERR_ARG_INVALID; /* own 的存储归自己,没有"改指向" */
+    }
+    ref->slot = slot;
+    react_ref_notify(ref); /* 读者拿到的东西换了,通知一次 */
+    return SHREWD_BASIC_ERR_OK;
+}
+
+void shrewd_basic_reflect_ref_dispose(shrewd_basic_reflect_ref_t *ref) {
+    if (NULL == ref) {
+        return;
+    }
+    if (0 != ref->react_owned) {
+        void *slot = ref->slot;
+        (void)shrewd_basic_platform_free(&slot);
+        ref->react_owned = 0;
+    }
+    ref->slot = NULL;
+    ref->size = 0;
+}
+
+int shrewd_basic_reflect_ref_init(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size) {
+    /* 已废弃:改名 ref_bind,让"借用"这个语义看得出来。 */
+    return shrewd_basic_reflect_ref_bind(ref, slot, size);
 }
 
 int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *value, size_t size) {
@@ -149,6 +202,30 @@ int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *va
     memcpy(ref->slot, value, size);
     react_ref_notify(ref);
     return SHREWD_BASIC_ERR_OK;
+}
+
+/* --- 标量便捷:省掉 sizeof 和强转 ------------------------------------- */
+
+int shrewd_basic_reflect_ref_set_i32(shrewd_basic_reflect_ref_t *ref, int32_t value) {
+    return shrewd_basic_reflect_ref_set(ref, &value, sizeof(value));
+}
+
+int32_t shrewd_basic_reflect_ref_get_i32(shrewd_basic_reflect_ref_t *ref) {
+    if ((NULL == ref) || (sizeof(int32_t) != ref->size)) {
+        return 0;
+    }
+    return *(const int32_t *)shrewd_basic_reflect_ref_get(ref);
+}
+
+int shrewd_basic_reflect_ref_set_u32(shrewd_basic_reflect_ref_t *ref, uint32_t value) {
+    return shrewd_basic_reflect_ref_set(ref, &value, sizeof(value));
+}
+
+uint32_t shrewd_basic_reflect_ref_get_u32(shrewd_basic_reflect_ref_t *ref) {
+    if ((NULL == ref) || (sizeof(uint32_t) != ref->size)) {
+        return 0;
+    }
+    return *(const uint32_t *)shrewd_basic_reflect_ref_get(ref);
 }
 
 const void *shrewd_basic_reflect_ref_get(shrewd_basic_reflect_ref_t *ref) {
