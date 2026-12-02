@@ -163,7 +163,10 @@ int shrewd_basic_reflect_ref_set_i32(shrewd_basic_reflect_ref_t *ref, int32_t va
 /** Read as `int32_t`; 0 if the ref is not 4 bytes. */
 int32_t shrewd_basic_reflect_ref_get_i32(shrewd_basic_reflect_ref_t *ref);
 
+/** Write a `uint32_t`. @return `SHREWD_BASIC_ERR_REFLECT_MISMATCH` if the ref is not 4 bytes. */
 int shrewd_basic_reflect_ref_set_u32(shrewd_basic_reflect_ref_t *ref, uint32_t value);
+
+/** Read as `uint32_t`; 0 if the ref is not 4 bytes. */
 uint32_t shrewd_basic_reflect_ref_get_u32(shrewd_basic_reflect_ref_t *ref);
 
 /* --- effect: auto-tracked re-computation -------------------------------- */
@@ -192,6 +195,10 @@ int shrewd_basic_reflect_computed_init(shrewd_basic_reflect_computed_t *computed
                                        void *slot,
                                        size_t size);
 
+/**
+ * 停掉派生:退订依赖,并 `ref_dispose` 掉它的结果 ref(`own` 的数据一起还)。
+ * 幂等。
+ */
 void shrewd_basic_reflect_computed_dispose(shrewd_basic_reflect_computed_t *computed);
 
 /* --- watch: fire on change (not on the initial run) --------------------- */
@@ -207,6 +214,9 @@ int shrewd_basic_reflect_watch_init(shrewd_basic_reflect_watch_t *watch,
                                     void *memo,
                                     size_t size);
 
+/**
+ * 停掉观察:退订、释放内部的旧值快照。幂等。
+ */
 void shrewd_basic_reflect_watch_dispose(shrewd_basic_reflect_watch_t *watch);
 
 #endif /* SHREWD_BASIC_REFLECT_REACT_H */

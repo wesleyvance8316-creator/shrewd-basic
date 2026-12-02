@@ -1298,6 +1298,13 @@ int shrewd_basic_reflect_scan_text(const shrewd_basic_reflect_field_t *field,
                                    const char *text,
                                    size_t length);
 
+/**
+ * 把一个对象按它的 reflect 描述打成一行文本(诊断用)。
+ * @param type   对象的 reflect 描述。
+ * @param object 对象本体。
+ * @param label  这行的前缀,可为 NULL。
+ * @return 写出的字节数,或错误码。
+ */
 int shrewd_basic_reflect_dump_write(const shrewd_basic_reflect_type_t *type,
                                     const void *object,
                                     const char *label,
