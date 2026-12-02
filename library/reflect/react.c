@@ -187,11 +187,6 @@ void shrewd_basic_reflect_ref_dispose(shrewd_basic_reflect_ref_t *ref) {
     ref->size = 0;
 }
 
-int shrewd_basic_reflect_ref_init(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size) {
-    /* 已废弃:改名 ref_bind,让"借用"这个语义看得出来。 */
-    return shrewd_basic_reflect_ref_bind(ref, slot, size);
-}
-
 int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *value, size_t size) {
     if ((NULL == ref) || (NULL == value)) {
         return SHREWD_BASIC_ERR_ARG_INVALID;
@@ -287,7 +282,7 @@ int shrewd_basic_reflect_computed_init(shrewd_basic_reflect_computed_t *computed
     }
     computed->fn = fn;
     computed->ctx = ctx;
-    status = shrewd_basic_reflect_ref_init(&computed->ref, slot, size);
+    status = shrewd_basic_reflect_ref_bind(&computed->ref, slot, size);
     if (SHREWD_BASIC_ERR_OK != status) {
         return status;
     }

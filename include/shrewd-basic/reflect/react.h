@@ -16,7 +16,7 @@
  *
  *     shrewd_basic_reflect_ref_t count;
  *     int32_t storage = 0;
- *     shrewd_basic_reflect_ref_init(&count, &storage, sizeof(storage));
+ *     shrewd_basic_reflect_ref_bind(&count, &storage, sizeof(storage));
  *     shrewd_basic_reflect_effect_init(&fx, render, ctx);   (runs now)
  *     shrewd_basic_reflect_ref_set(&count, &next, sizeof(next));
  *            (render() re-runs automatically)
@@ -136,12 +136,6 @@ int shrewd_basic_reflect_ref_rebind(shrewd_basic_reflect_ref_t *ref, void *slot,
  * not the ref's to free. Idempotent.
  */
 void shrewd_basic_reflect_ref_dispose(shrewd_basic_reflect_ref_t *ref);
-
-/**
- * @deprecated Use `shrewd_basic_reflect_ref_bind()`. Same behaviour, but
- * the old name hides who owns the bytes.
- */
-int shrewd_basic_reflect_ref_init(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size);
 
 /**
  * Write @p value and re-run subscribed effects (synchronously).

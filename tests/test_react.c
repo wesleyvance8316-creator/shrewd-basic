@@ -121,10 +121,10 @@ int main(void) {
         int32_t b_storage = 2;
         expect("ref init a",
                SHREWD_BASIC_ERR_OK
-                   == shrewd_basic_reflect_ref_init(&a, &a_storage, sizeof(a_storage)));
+                   == shrewd_basic_reflect_ref_bind(&a, &a_storage, sizeof(a_storage)));
         expect("ref init b",
                SHREWD_BASIC_ERR_OK
-                   == shrewd_basic_reflect_ref_init(&b, &b_storage, sizeof(b_storage)));
+                   == shrewd_basic_reflect_ref_bind(&b, &b_storage, sizeof(b_storage)));
         s.a = &a;
         s.b = &b;
         s.out = &out;
@@ -243,7 +243,7 @@ int main(void) {
             g_loop_runs = 0;
             expect("loop ref init",
                    SHREWD_BASIC_ERR_OK
-                       == shrewd_basic_reflect_ref_init(&x, &x_storage, sizeof(x_storage)));
+                       == shrewd_basic_reflect_ref_bind(&x, &x_storage, sizeof(x_storage)));
             expect("loop effect",
                    SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_effect_init(&lfx, loop_fx, &x));
             expect("loop converged", (2 == g_loop_runs) && (7 == x_storage));
