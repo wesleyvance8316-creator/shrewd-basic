@@ -732,17 +732,51 @@ shrewd_basic_reflect_dump()。
 线程模型:effect 在 `ref_set` 调用内**同步**执行,更新归调用线程
 (UI 工具先把 `ref_set` 编组到自己线程,见 [reflect reference](reflect.md))。
 
-### shrewd_basic_reflect_ref_init(ref, slot, size) / ref_set(ref, value, size) / ref_get(ref)
+### shrewd_basic_reflect_ref_bind / ref_own / ref_rebind / ref_dispose / ref_size
 
 ```c
-int shrewd_basic_reflect_ref_init(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size);
-int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *value, size_t size);
-const void *shrewd_basic_reflect_ref_get(shrewd_basic_reflect_ref_t *ref);
+int    shrewd_basic_reflect_ref_bind(ref_t *ref, void *slot, size_t size);
+int    shrewd_basic_reflect_ref_own(ref_t *ref, size_t size);
+int    shrewd_basic_reflect_ref_rebind(ref_t *ref, void *slot, size_t size);
+void   shrewd_basic_reflect_ref_dispose(ref_t *ref);
+size_t shrewd_basic_reflect_ref_size(const ref_t *ref);
 ```
 
-值单元:调用方提供 `size` 字节存储(`slot`)。`ref_set` 写入并
-**同步**重跑订阅者(尺寸不符 = `REFLECT_MISMATCH`);`ref_get`
-读当前值,若在 effect 运行中则自动登记依赖边(不在运行中 = 纯读)。
+值单元:`ref` = **数据在哪 + 多宽 + 谁在订它**。**两种持有方式**:
+
+- **`bind` 借用** —— `size` 字节存储归**调用方**,生命周期也归调用方;
+- **`own` 持有** —— ref 分配、`ref_dispose` 释放,调用方只走 get/set,
+  不再拿裸指针 —— 生命周期负担消失。
+
+**位置不重要,生命周期重要**:ref 必须活得比指向它的绑定久。
+
+语义定死:
+
+| | 说明 |
+|---|---|
+| `bind` / `own` | **初始化**,会清订阅链 —— 用在未初始化或已 `dispose` 的 ref 上 |
+| `rebind` | **保留订阅**(它才是「换个数据来源」),换完通知订阅者 |
+| 宽度 | ref 身份的一部分;`rebind`/`set` 不一致 = `REFLECT_MISMATCH` |
+| 拷贝 | **ref 不能整体拷贝**(订阅链会断)。要传就传 `ref *` |
+| `ref_dispose` | 对 `bind` 是 no-op;幂等 |
+
+### shrewd_basic_reflect_ref_set / ref_get / 标量便捷
+
+```c
+int         shrewd_basic_reflect_ref_set(ref_t *ref, const void *value, size_t size);
+const void *shrewd_basic_reflect_ref_get(ref_t *ref);
+int         shrewd_basic_reflect_ref_set_i32(ref_t *ref, int32_t v);
+int32_t     shrewd_basic_reflect_ref_get_i32(ref_t *ref);
+int         shrewd_basic_reflect_ref_set_u32(ref_t *ref, uint32_t v);
+uint32_t    shrewd_basic_reflect_ref_get_u32(ref_t *ref);
+```
+
+`ref_set` 写入并**同步**重跑订阅者(**尺寸必须与 ref 完全一致** = `REFLECT_MISMATCH`);
+`ref_get` 读当前值,若在 effect 运行中则自动登记依赖边(不在运行中 = 纯读),
+返回的槽位**只读** —— 写它不通知,要改值走 `ref_set`。
+
+⚠ **字符串注意**:`set` 要求宽度完全一致,短串得自己补到 ref 的宽度
+(零填充的写法还没补)。
 
 ### shrewd_basic_reflect_effect_init(effect, fn, ctx) / effect_run / effect_dispose
 

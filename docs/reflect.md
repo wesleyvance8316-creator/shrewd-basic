@@ -577,7 +577,7 @@ LVGL 绑定、协议适配、派生状态都是消费者)。机制:effect 运行
 
     shrewd_basic_reflect_ref_t count;
     int32_t storage = 0;
-    shrewd_basic_reflect_ref_init(&count, &storage, sizeof(storage));
+    shrewd_basic_reflect_ref_bind(&count, &storage, sizeof(storage));
     shrewd_basic_reflect_effect_init(&fx, render, ctx);   (立即跑一次)
     shrewd_basic_reflect_ref_set(&count, &next, sizeof(next));
            (render() 自动重跑)
