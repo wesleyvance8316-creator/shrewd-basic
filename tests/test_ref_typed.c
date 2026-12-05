@@ -77,6 +77,19 @@ static const shrewd_basic_reflect_type_t g_bounded_check_type = {
 };
 
 /* 带 copy/destroy —— 表示"持有东西",浅拷贝会被拒。 */
+/* 只带 destroy、**没有 release** —— release 放不了一半,应当拒。 */
+static const shrewd_basic_reflect_ops_t g_destroy_only_ops = {
+    .destroy = bounded_destroy,
+};
+
+static const shrewd_basic_reflect_type_t g_destroy_only_type = {
+    .sb_refl_kind = SHREWD_BASIC_REFLECT_KIND_STRUCT,
+    .sb_refl_name = "destroy_only_t",
+    .sb_refl_size = sizeof(bounded_t),
+    .sb_refl_align = sizeof(bounded_t),
+    .sb_refl_ops = &g_destroy_only_ops,
+};
+
 static const shrewd_basic_reflect_type_t g_bounded_type = {
     .sb_refl_kind = SHREWD_BASIC_REFLECT_KIND_STRUCT,
     .sb_refl_name = "bounded_t",
@@ -251,13 +264,12 @@ int main(void) {
 
     /* --- 8. ops->release:就地清空,不动对象本身 --------------------- */
     {
-        static int released;
         bounded_t b;
         memset(&b, 0, sizeof(b));
-        /* bounded_t 只有 destroy 没 release → 应当**拒**,不猜 */
+        /* 只有 destroy 没 release → 应当**拒**,不猜:destroy 放不了一半 */
         expect("只有 destroy 没 release → 拒",
                SHREWD_BASIC_ERR_REFLECT_NOT_SUPPORTED
-                   == shrewd_basic_reflect_release(&b, &g_bounded_type));
+                   == shrewd_basic_reflect_release(&b, &g_destroy_only_type));
         /* 没有 ops 的 struct:按"不持有东西"处理,就地走一遍,对象不动 */
         typedef struct {
             int32_t a;
@@ -272,7 +284,6 @@ int main(void) {
         expect("无 ops 的 struct 可 release",
                SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_release(&pv, &plain_type));
         expect("**对象本身没被放**", 5 == pv.a);
-        (void)released;
         printf("  8. ops->release 语义 ok\n");
     }
 
