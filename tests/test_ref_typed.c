@@ -51,6 +51,20 @@ static const shrewd_basic_reflect_ops_t g_bounded_ops = {
     .destroy = bounded_destroy,
 };
 
+static const shrewd_basic_reflect_ops_t g_bounded_check_only = {
+    .check = bounded_check,
+};
+
+/* 只带 check、**不带 copy** —— 表示"不持有东西",可以浅拷贝。 */
+static const shrewd_basic_reflect_type_t g_bounded_check_type = {
+    .sb_refl_kind = SHREWD_BASIC_REFLECT_KIND_STRUCT,
+    .sb_refl_name = "bounded_check_t",
+    .sb_refl_size = sizeof(bounded_t),
+    .sb_refl_align = sizeof(bounded_t),
+    .sb_refl_ops = &g_bounded_check_only,
+};
+
+/* 带 copy/destroy —— 表示"持有东西",浅拷贝会被拒。 */
 static const shrewd_basic_reflect_type_t g_bounded_type = {
     .sb_refl_kind = SHREWD_BASIC_REFLECT_KIND_STRUCT,
     .sb_refl_name = "bounded_t",
@@ -192,7 +206,8 @@ int main(void) {
         memset(&slot, 0, sizeof(slot));
         memset(&bad, 0, sizeof(bad));
         expect("bind bounded",
-               SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_bind(&r, &g_bounded_type, &slot));
+               SHREWD_BASIC_ERR_OK
+                   == shrewd_basic_reflect_ref_bind(&r, &g_bounded_check_type, &slot));
         bad.v = 42;
         expect("合法值进得去", SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set(&r, &bad));
         expect("写进去的值对", 42 == slot.v);
@@ -202,11 +217,13 @@ int main(void) {
         printf("  6. 校验拒非法值 ok\n");
     }
 
-    /* --- 7. 深拷贝:目前**做不了**,验它至少不炸 --------------------- */
+    /* --- 7. 有所有权的类型:浅拷贝被拒 ------------------------------- */
     {
-        /* `ops->destroy` 是 `ops->copy` 的逆,**连对象本身一起放**;ref 的槽位
-           不是 copy 出来的,拿它清槽位会把槽位 free 掉。要"拷进已有槽位",
-           reflect 得有 `ops->release(pointee)`。**那个口子没有。** */
+        /*
+         * `bounded_t` 声明了 `ops->copy`,说明它**持有东西**。浅拷贝会让槽位和
+         * 源共享指针,之后两边各 release 一次就是双释放 —— 所以 `ref_set`
+         * **宁可拒**。深拷贝进槽位要 `ops->copy_into`,那个口子还没补。
+         */
         shrewd_basic_reflect_ref_t r;
         bounded_t slot;
         bounded_t src;
@@ -216,10 +233,37 @@ int main(void) {
         expect("bind bounded 2",
                SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_bind(&r, &g_bounded_type, &slot));
         src.v = 7;
-        expect("带 ops 的类型写进去",
-               SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set(&r, &src));
-        expect("值对", 7 == slot.v);
-        printf("  7. 深拷贝待 reflect 的 ops->release ok\n");
+        expect("**有所有权的类型拒浅拷贝**",
+               SHREWD_BASIC_ERR_REFLECT_NOT_SUPPORTED == shrewd_basic_reflect_ref_set(&r, &src));
+        expect("槽位没被动", 0 == slot.v);
+        printf("  7. 有所有权的类型拒浅拷贝 ok\n");
+    }
+
+    /* --- 8. ops->release:就地清空,不动对象本身 --------------------- */
+    {
+        static int released;
+        bounded_t b;
+        memset(&b, 0, sizeof(b));
+        /* bounded_t 只有 destroy 没 release → 应当**拒**,不猜 */
+        expect("只有 destroy 没 release → 拒",
+               SHREWD_BASIC_ERR_REFLECT_NOT_SUPPORTED
+                   == shrewd_basic_reflect_release(&b, &g_bounded_type));
+        /* 没有 ops 的 struct:按"不持有东西"处理,就地走一遍,对象不动 */
+        typedef struct {
+            int32_t a;
+        } plain_t;
+        static const shrewd_basic_reflect_type_t plain_type = {
+            .sb_refl_kind = SHREWD_BASIC_REFLECT_KIND_STRUCT,
+            .sb_refl_name = "plain_t",
+            .sb_refl_size = sizeof(plain_t),
+        };
+        plain_t pv;
+        pv.a = 5;
+        expect("无 ops 的 struct 可 release",
+               SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_release(&pv, &plain_type));
+        expect("**对象本身没被放**", 5 == pv.a);
+        (void)released;
+        printf("  8. ops->release 语义 ok\n");
     }
 
     if (0 != g_fail) {

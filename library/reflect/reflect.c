@@ -2229,6 +2229,39 @@ int shrewd_basic_reflect_destroy_with(const shrewd_basic_reflect_allocator_t *al
     return status;
 }
 
+int shrewd_basic_reflect_release(void *object, const shrewd_basic_reflect_type_t *type) {
+    if ((NULL == object) || (NULL == type)) {
+        return SHREWD_BASIC_ERR_ARG_INVALID;
+    }
+    const shrewd_basic_reflect_ops_t *ops = type->sb_refl_ops;
+    if ((NULL != ops) && (NULL != ops->release)) {
+        ops->release(object);
+        return SHREWD_BASIC_ERR_OK;
+    }
+    if ((NULL != ops) && (NULL != ops->destroy)) {
+        /* 有 destroy 没 release:destroy 连对象本身一起放,**放不了一半** ——
+           拒,别猜。补上 ops->release 才能就地清空。 */
+        return SHREWD_BASIC_ERR_REFLECT_NOT_SUPPORTED;
+    }
+    if (SHREWD_BASIC_REFLECT_KIND_STRUCT != type->sb_refl_kind) {
+        /* 标量 / 字符串 / 不透明:不持有东西,什么都不用放。 */
+        return SHREWD_BASIC_ERR_OK;
+    }
+    shrewd_basic_rbtree_t *visited = NULL;
+    int status = shrewd_basic_rbtree_create(reflect_cmp_addr, NULL, &visited);
+    if (SHREWD_BASIC_ERR_OK != status) {
+        return status;
+    }
+    int seen = 0;
+    status = reflect_visited_check(visited, object, &seen);
+    if (SHREWD_BASIC_ERR_OK == status) {
+        status = reflect_destroy_value(type, object, visited, NULL, 0);
+    }
+    (void)shrewd_basic_rbtree_destroy(visited);
+    /* **与 destroy 的唯一区别**:不放 object 本身 —— 它是调用方的内存。 */
+    return status;
+}
+
 int shrewd_basic_reflect_destroy(void *object, const shrewd_basic_reflect_type_t *type) {
     return shrewd_basic_reflect_destroy_with(NULL, object, type);
 }

@@ -179,6 +179,15 @@ struct shrewd_basic_reflect_ops {
     /** Release an object produced by @c copy (or an equivalent owner). */
     void (*destroy)(void *pointee);
     /**
+     * **就地释放**:放掉 @p pointee 持有的一切(克隆来的目标、分配的缓冲),
+     * **但不放 @p pointee 本身** —— 它是 `destroy` 去掉"放对象本身"的那一半。
+     *
+     * 用在"这个对象的内存不是我分配的,但里面的东西是"的场合:栈上/内嵌的
+     * struct、ref 的定长槽位。**没实现它的类型**意味着它不持有任何东西,
+     * 什么都不用放。
+     */
+    void (*release)(void *pointee);
+    /**
      * Hash @p value consistently with @c equal (equal values must hash
      * equal). Used by shrewd_basic_reflect_hash() in place of the
      * metadata-driven fold.
@@ -1613,6 +1622,16 @@ int shrewd_basic_reflect_copy_with(const shrewd_basic_reflect_allocator_t *alloc
  * targets without ops->destroy are left untouched.
  */
 int shrewd_basic_reflect_destroy(void *object, const shrewd_basic_reflect_type_t *type);
+
+/**
+ * **就地释放** @p object 持有的一切,**不放 @p object 本身** —— 与
+ * `shrewd_basic_reflect_destroy()` 的区别只在最后那一下。
+ *
+ * 对象必须是调用方持有的内存(栈上 / 内嵌 / 定长槽位),而不是 `copy` 出来的。
+ * 逐字段走;每个 `ops->release` 被调用,没有的字段按"不持有东西"处理。
+ * 之后对象处于**已释放**状态,可以直接再写入。
+ */
+int shrewd_basic_reflect_release(void *object, const shrewd_basic_reflect_type_t *type);
 
 /** shrewd_basic_reflect_destroy() with an injected allocator. */
 int shrewd_basic_reflect_destroy_with(const shrewd_basic_reflect_allocator_t *alloc,

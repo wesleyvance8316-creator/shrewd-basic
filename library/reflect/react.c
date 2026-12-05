@@ -230,6 +230,15 @@ int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *va
          * 只放它持有的一切、不放对象本身。**那个口子没有,所以这里只能浅拷贝。**
          * 带指针目标的类型,由应用自己用 `reflect_copy`/`reflect_destroy` 管。
          */
+        /*
+         * **有所有权的类型(声明了 `ops->copy`)不许浅拷贝** —— 浅拷贝会让
+         * 槽位和源共享指针,之后两边各 release 一次就是双释放。宁可拒,
+         * 也不写一个别名进去。深拷贝进槽位还要 `ops->copy_into`,那个口子
+         * 另说。
+         */
+        if ((NULL != ref->type->sb_refl_ops) && (NULL != ref->type->sb_refl_ops->copy)) {
+            return SHREWD_BASIC_ERR_REFLECT_NOT_SUPPORTED;
+        }
         memcpy(ref->slot, value, ref->size);
     } else {
         /* raw:没有类型,只能浅拷贝 —— 调用方自己保证里面没有要共享的指针。 */
