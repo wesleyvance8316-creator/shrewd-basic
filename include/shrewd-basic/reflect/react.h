@@ -143,11 +143,28 @@ int shrewd_basic_reflect_ref_rebind(shrewd_basic_reflect_ref_t *ref, void *slot)
  */
 int shrewd_basic_reflect_ref_bind_raw(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size);
 
+/** `own` 的逃生舱:自己分配 @p size 字节,但不带 type。 */
+int shrewd_basic_reflect_ref_own_raw(shrewd_basic_reflect_ref_t *ref, size_t size);
+
 /**
  * Release internally-owned data. **No-op for `bind`** — borrowed bytes are
  * not the ref's to free. Idempotent.
  */
 void shrewd_basic_reflect_ref_dispose(shrewd_basic_reflect_ref_t *ref);
+
+/**
+ * 开一批:`ref_set` **只写不通知**,攒到 `ref_batch_end` 一次发。
+ *
+ * 解「一次外部事件改多个字段」—— 一批写、一次通知,而不是 N 次重跑。
+ * 每个被写的 ref 在结尾**只通知一次**(去重),所以改同一格三次也只醒一次。
+ *
+ * 可嵌套:内层 `begin`/`end` 不发通知,最外层那一下才发。
+ * @return `SHREWD_BASIC_ERR_OK`,或 `SHREWD_BASIC_ERR_FULL` 攒满了。
+ */
+int shrewd_basic_reflect_ref_batch_begin(void);
+
+/** 收一批:通知攒下的每个 ref 一次。嵌套时只在最外层生效。 */
+int shrewd_basic_reflect_ref_batch_end(void);
 
 /**
  * Write @p value and re-run subscribed effects (synchronously).

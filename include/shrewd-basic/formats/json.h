@@ -163,11 +163,22 @@ shrewd_basic_json_value_t *shrewd_basic_json_get(const shrewd_basic_json_value_t
  * out-of-range values. to_string returns the content (NULL unless the
  * value is a string). number_text returns the exact token.
  */
+/** 按 bool 读:非真/假 token 报 `JSON_TYPE_MISMATCH`。 */
 int shrewd_basic_json_to_bool(const shrewd_basic_json_value_t *value, bool *out);
+
+/** 按 int64 读:数字 token 且值在范围内;否则 `JSON_TYPE_MISMATCH`。 */
 int shrewd_basic_json_to_i64(const shrewd_basic_json_value_t *value, int64_t *out);
+
+/** 按 uint64 读:同上,负数算越界。 */
 int shrewd_basic_json_to_u64(const shrewd_basic_json_value_t *value, uint64_t *out);
+
+/** 按 double 读:数字 token 即可(整数也算)。 */
 int shrewd_basic_json_to_f64(const shrewd_basic_json_value_t *value, double *out);
+
+/** 字符串 token 的内容(不含引号);非字符串返回 NULL。 */
 const char *shrewd_basic_json_to_string(const shrewd_basic_json_value_t *value);
+
+/** 数字 token 的原文(精确,不做舍入)。 */
 const char *shrewd_basic_json_number_text(const shrewd_basic_json_value_t *value);
 
 /* --- mutation --------------------------------------------------------- */

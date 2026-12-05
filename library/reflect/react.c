@@ -129,6 +129,53 @@ static int react_effect_run(shrewd_basic_reflect_effect_t *effect) {
 
 /* --- ref ---------------------------------------------------------------- */
 
+/* --- 批量:攒一批写、一次通知 ---------------------------------------- */
+
+#define REACT_BATCH_MAX 64
+
+static int g_batch_depth;
+static shrewd_basic_reflect_ref_t *g_batch_refs[REACT_BATCH_MAX];
+static size_t g_batch_count;
+
+int shrewd_basic_reflect_ref_batch_begin(void) {
+    if (0 == g_batch_depth) {
+        g_batch_count = 0;
+    }
+    g_batch_depth += 1;
+    return SHREWD_BASIC_ERR_OK;
+}
+
+int shrewd_basic_reflect_ref_batch_end(void) {
+    if (0 == g_batch_depth) {
+        return SHREWD_BASIC_ERR_ARG_INVALID;
+    }
+    g_batch_depth -= 1;
+    if (0 != g_batch_depth) {
+        return SHREWD_BASIC_ERR_OK; /* 嵌套:等最外层那一下 */
+    }
+    for (size_t i = 0; i < g_batch_count; ++i) {
+        react_ref_notify(g_batch_refs[i]);
+    }
+    g_batch_count = 0;
+    return SHREWD_BASIC_ERR_OK;
+}
+
+/* 写入时若在批里,只记一笔,不发通知。同一格只记一次。 */
+static void react_batch_record(shrewd_basic_reflect_ref_t *ref) {
+    for (size_t i = 0; i < g_batch_count; ++i) {
+        if (g_batch_refs[i] == ref) {
+            return;
+        }
+    }
+    if (REACT_BATCH_MAX <= g_batch_count) {
+        /* 满了就当没在批里 —— 通知不会丢,只是这次不合并。 */
+        react_ref_notify(ref);
+        return;
+    }
+    g_batch_refs[g_batch_count] = ref;
+    g_batch_count += 1;
+}
+
 size_t shrewd_basic_reflect_ref_size(const shrewd_basic_reflect_ref_t *ref) {
     return (NULL != ref) ? ref->size : 0;
 }
@@ -171,6 +218,22 @@ int shrewd_basic_reflect_ref_own(shrewd_basic_reflect_ref_t *ref,
         return SHREWD_BASIC_ERR_MEM_NOMEM;
     }
     ref->type = type;
+    ref->slot = slot;
+    ref->size = size;
+    ref->react_subs = NULL;
+    ref->react_owned = 1;
+    return SHREWD_BASIC_ERR_OK;
+}
+
+int shrewd_basic_reflect_ref_own_raw(shrewd_basic_reflect_ref_t *ref, size_t size) {
+    if ((NULL == ref) || (0 == size)) {
+        return SHREWD_BASIC_ERR_ARG_INVALID;
+    }
+    void *slot = NULL;
+    if (SHREWD_BASIC_ERR_OK != shrewd_basic_platform_calloc(&slot, 1, size)) {
+        return SHREWD_BASIC_ERR_MEM_NOMEM;
+    }
+    ref->type = NULL;
     ref->slot = slot;
     ref->size = size;
     ref->react_subs = NULL;
@@ -280,7 +343,11 @@ int shrewd_basic_reflect_ref_set_str(shrewd_basic_reflect_ref_t *ref, const char
         n += 1;
     }
     (void)memcpy(ref->slot, src, n);
-    react_ref_notify(ref);
+    if (0 != g_batch_depth) {
+        react_batch_record(ref); /* 攒着,一批一次 */
+    } else {
+        react_ref_notify(ref);
+    }
     return SHREWD_BASIC_ERR_OK;
 }
 

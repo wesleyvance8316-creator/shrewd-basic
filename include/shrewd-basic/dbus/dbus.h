@@ -132,8 +132,11 @@ typedef struct shrewd_basic_dbus_mount {
 /* --- request inspection (hook context) --------------------------------- */
 
 const char *shrewd_basic_dbus_req_path(const shrewd_basic_dbus_req_t *req);
+/** 请求里被改的那个字段名。 */
 const char *shrewd_basic_dbus_req_field(const shrewd_basic_dbus_req_t *req);
+/** 请求涉及的类型描述(用于校验/转发)。 */
 const shrewd_basic_reflect_type_t *shrewd_basic_dbus_req_type(const shrewd_basic_dbus_req_t *req);
+/** 请求发生时的资源版本号。 */
 uint64_t shrewd_basic_dbus_req_version(const shrewd_basic_dbus_req_t *req);
 
 /** pre_*: veto the operation with @p err (returned to the caller). */
@@ -144,6 +147,7 @@ int shrewd_basic_dbus_req_rewrite(shrewd_basic_dbus_req_t *req, const void *in, 
 /* --- lifecycle ---------------------------------------------------------- */
 
 int shrewd_basic_dbus_create(const shrewd_basic_dbus_options_t *options, shrewd_basic_dbus_t **out);
+/** 销毁总线。所有挂载与订阅一起清掉。 */
 void shrewd_basic_dbus_destroy(shrewd_basic_dbus_t *bus);
 /** Process-wide default bus (created on first use). */
 shrewd_basic_dbus_t *shrewd_basic_dbus_default(void);
@@ -154,18 +158,22 @@ int shrewd_basic_dbus_mount(shrewd_basic_dbus_t *bus,
                             const char *path,
                             const shrewd_basic_dbus_mount_t *mount,
                             shrewd_basic_dbus_handle_t **out);
+/** 卸载一个资源(@p handle 由 mount 给出)。 */
 int shrewd_basic_dbus_unmount(shrewd_basic_dbus_t *bus, shrewd_basic_dbus_handle_t *handle);
 
+/** 订阅一个 path 模式:每条通知调一次 @p recv。 */
 int shrewd_basic_dbus_subscribe(shrewd_basic_dbus_t *bus,
                                 const char *pattern,
                                 shrewd_basic_dbus_recv_fn recv,
                                 void *ctx,
                                 shrewd_basic_dbus_handle_t **out);
+/** 订阅一个 path 模式:**每批**调一次 @p recv(高频写入会被合并)。 */
 int shrewd_basic_dbus_subscribe_batch(shrewd_basic_dbus_t *bus,
                                       const char *pattern,
                                       shrewd_basic_dbus_recv_batch_fn recv,
                                       void *ctx,
                                       shrewd_basic_dbus_handle_t **out);
+/** 退订。幂等。 */
 int shrewd_basic_dbus_unsubscribe(shrewd_basic_dbus_t *bus, shrewd_basic_dbus_handle_t *handle);
 
 /* --- data --------------------------------------------------------------- */
@@ -175,16 +183,19 @@ int shrewd_basic_dbus_get(shrewd_basic_dbus_t *bus,
                           void *out,
                           size_t size,
                           shrewd_basic_dbus_stamp_t *stamp);
+/** 取现值(不发通知)。 */
 int shrewd_basic_dbus_peek(shrewd_basic_dbus_t *bus,
                            const char *path,
                            const void **out,
                            size_t *size,
                            shrewd_basic_dbus_stamp_t *stamp);
+/** 拷贝入:写值并通知。**唯一写入口**之一。 */
 int shrewd_basic_dbus_set(shrewd_basic_dbus_t *bus,
                           const char *path,
                           const void *in,
                           size_t size,
                           shrewd_basic_dbus_stamp_t *stamp);
+/** 宣告变更:值没变也要让订阅者知道(触碰时间戳等)。 */
 int shrewd_basic_dbus_touch(shrewd_basic_dbus_t *bus,
                             const char *path,
                             shrewd_basic_dbus_stamp_t *stamp);
@@ -201,6 +212,7 @@ int shrewd_basic_dbus_set_from(shrewd_basic_dbus_t *bus,
                                size_t size,
                                shrewd_basic_dbus_stamp_t *stamp,
                                const void *source);
+/** 同 publish,但带来源标记(哪个模块/进程写的)。 */
 int shrewd_basic_dbus_publish_from(shrewd_basic_dbus_t *bus,
                                    const char *path,
                                    const void *payload,
@@ -211,6 +223,7 @@ int shrewd_basic_dbus_publish_from(shrewd_basic_dbus_t *bus,
 int shrewd_basic_dbus_get_version(shrewd_basic_dbus_t *bus,
                                   const char *path,
                                   uint64_t *out_version);
+/** 发一条**事件**(不落现值);订阅者按 path 收。 */
 int shrewd_basic_dbus_publish(shrewd_basic_dbus_t *bus,
                               const char *path,
                               const void *payload,
@@ -218,8 +231,11 @@ int shrewd_basic_dbus_publish(shrewd_basic_dbus_t *bus,
 
 /* --- observation / persistence ------------------------------------------ */
 
+/** 把匹配的资源以日志打出来(诊断用)。 */
 int shrewd_basic_dbus_dump(shrewd_basic_dbus_t *bus, const char *pattern);
+/** 把匹配的资源导出成 JSON(现值快照)。@p out_json 由调用方释放。 */
 int shrewd_basic_dbus_export(shrewd_basic_dbus_t *bus, const char *pattern, char **out_json);
+/** 从 JSON 导入(export 的逆;批量生效)。 */
 int shrewd_basic_dbus_import(shrewd_basic_dbus_t *bus,
                              const char *pattern,
                              const char *json,
@@ -254,6 +270,7 @@ int shrewd_basic_dbus_set_many(shrewd_basic_dbus_t *bus,
                                const void *const *ins,
                                const size_t *sizes,
                                shrewd_basic_dbus_stamp_t *stamps);
+/** 一次取多条(批量;见 `set_many`)。 */
 int shrewd_basic_dbus_get_many(shrewd_basic_dbus_t *bus,
                                size_t count,
                                const char *const *paths,
@@ -290,16 +307,28 @@ typedef struct shrewd_basic_dbus_txn shrewd_basic_dbus_txn_t;
  * concurrent change refuses with ERR_DBUS_CONFLICT and commits
  * nothing). The handle is single-use; commit/abort release it.
  */
+/** 开一个事务;句柄**一次性**,commit/abort 释放它。 */
 int shrewd_basic_dbus_txn_begin(shrewd_basic_dbus_t *bus, shrewd_basic_dbus_txn_t **out);
+
+/** 事务内读一个资源(取当前值,写未提交前不影响)。 */
 int shrewd_basic_dbus_txn_get(shrewd_basic_dbus_txn_t *txn,
                               const char *path,
                               void *out,
                               size_t size);
+
+/** 事务内暂存一个写;真正生效在 commit。 */
 int shrewd_basic_dbus_txn_set(shrewd_basic_dbus_txn_t *txn,
                               const char *path,
                               const void *in,
                               size_t size);
+
+/**
+ * 提交整批写(对照开事务时记下的版本做 CASA)。
+ * @return `SHREWD_BASIC_ERR_DBUS_CONFLICT` 有人并发改过 —— 一个都不落。
+ */
 int shrewd_basic_dbus_txn_commit(shrewd_basic_dbus_txn_t *txn);
+
+/** 放弃这批写并释放句柄。 */
 void shrewd_basic_dbus_txn_abort(shrewd_basic_dbus_txn_t *txn);
 
 /** Persist matching resources as a json snapshot file (export). */
