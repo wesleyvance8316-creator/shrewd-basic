@@ -207,7 +207,34 @@ int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *va
     if ((NULL == ref) || (NULL == value) || (NULL == ref->slot)) {
         return SHREWD_BASIC_ERR_ARG_INVALID;
     }
-    memcpy(ref->slot, value, ref->size);
+    /*
+     * **写进箱子 = 校验 + 拷入**,顺序不能反:
+     *   1. `reflect_check` 走遍类型图的 ops->check —— 非法值不许进数据;
+     *   2. 深拷贝:`copy` 克隆出一份独立的图,再把**根字节**搬进槽位。
+     *      槽位里旧的那张图先 `destroy` 掉 —— 否则带指针目标的类型会漏。
+     *      只搬根、不搬克隆本体,是因为槽位是定长缓冲,而 `copy` 出来的是
+     *      单独分配的根。
+     */
+    if (NULL != ref->type) {
+        int status = shrewd_basic_reflect_check(value, ref->type);
+        if (SHREWD_BASIC_ERR_OK != status) {
+            return status; /* 校验不过就不写 */
+        }
+        /*
+         * **深拷贝暂时不做** —— reflect 的 `ops->destroy` 是 `ops->copy` 的逆,
+         * 它**连对象本身一起释放**(「Release an object produced by copy」)。
+         * 而 ref 的槽位不是 copy 出来的,拿 destroy 去清它会把槽位本身 free 掉
+         * (实测 `free(): invalid pointer`)。
+         *
+         * 要支持"拷进已有槽位",reflect 需要一个 `ops->release(pointee)` ——
+         * 只放它持有的一切、不放对象本身。**那个口子没有,所以这里只能浅拷贝。**
+         * 带指针目标的类型,由应用自己用 `reflect_copy`/`reflect_destroy` 管。
+         */
+        memcpy(ref->slot, value, ref->size);
+    } else {
+        /* raw:没有类型,只能浅拷贝 —— 调用方自己保证里面没有要共享的指针。 */
+        memcpy(ref->slot, value, ref->size);
+    }
     react_ref_notify(ref);
     return SHREWD_BASIC_ERR_OK;
 }
