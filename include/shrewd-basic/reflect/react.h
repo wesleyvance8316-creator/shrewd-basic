@@ -30,6 +30,7 @@
 #include <stdint.h>
 
 #include "shrewd-basic/platform/error.h"
+#include "shrewd-basic/reflect/reflect.h"
 
 typedef struct shrewd_basic_reflect_ref shrewd_basic_reflect_ref_t;
 typedef struct shrewd_basic_reflect_effect shrewd_basic_reflect_effect_t;
@@ -62,8 +63,10 @@ typedef void (*shrewd_basic_reflect_watch_fn)(void *ctx,
  * caller-held struct is the usual choice; a function-local ref is not.
  */
 struct shrewd_basic_reflect_ref {
+    /** 该值的类型描述:宽度、kind、校验、打印、深拷贝全从它来。NULL = raw。 */
+    const shrewd_basic_reflect_type_t *type;
     void *slot;       /**< Value storage. `bind`: caller-owned. `own`: ref-owned. */
-    size_t size;      /**< Value width in bytes — part of the ref's identity. */
+    size_t size;      /**< Value width in bytes — 从 type 来(raw 时由调用方给)。 */
     void *react_subs; /**< internal: subscriber edges. */
     int react_owned;  /**< internal: 1 = `slot` was allocated by `own`, free it. */
 };
@@ -106,7 +109,9 @@ size_t shrewd_basic_reflect_ref_size(const shrewd_basic_reflect_ref_t *ref);
  * @param size value width in bytes; must be > 0.
  * @return `SHREWD_BASIC_ERR_OK`, or `SHREWD_BASIC_ERR_ARG_INVALID`.
  */
-int shrewd_basic_reflect_ref_bind(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size);
+int shrewd_basic_reflect_ref_bind(shrewd_basic_reflect_ref_t *ref,
+                                  const shrewd_basic_reflect_type_t *type,
+                                  void *slot);
 
 /**
  * **Own** the data: the ref allocates @c size bytes and frees them on
@@ -116,7 +121,8 @@ int shrewd_basic_reflect_ref_bind(shrewd_basic_reflect_ref_t *ref, void *slot, s
  * @return `SHREWD_BASIC_ERR_OK`, `SHREWD_BASIC_ERR_ARG_INVALID`, or
  *         `SHREWD_BASIC_ERR_MEM_NOMEM`.
  */
-int shrewd_basic_reflect_ref_own(shrewd_basic_reflect_ref_t *ref, size_t size);
+int shrewd_basic_reflect_ref_own(shrewd_basic_reflect_ref_t *ref,
+                                 const shrewd_basic_reflect_type_t *type);
 
 /**
  * Re-point a **bound** ref at different storage (the widget tree stays,
@@ -129,7 +135,13 @@ int shrewd_basic_reflect_ref_own(shrewd_basic_reflect_ref_t *ref, size_t size);
  * @return `SHREWD_BASIC_ERR_OK`, `SHREWD_BASIC_ERR_ARG_INVALID`, or
  *         `SHREWD_BASIC_ERR_REFLECT_MISMATCH` if @p size differs.
  */
-int shrewd_basic_reflect_ref_rebind(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size);
+int shrewd_basic_reflect_ref_rebind(shrewd_basic_reflect_ref_t *ref, void *slot);
+
+/**
+ * **逃生舱**:@p type 给 NULL 的 `bind` —— 退回"就是一坨字节"的行为。
+ * 例外,不是默认:享受不到校验、打印、深拷贝。
+ */
+int shrewd_basic_reflect_ref_bind_raw(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size);
 
 /**
  * Release internally-owned data. **No-op for `bind`** — borrowed bytes are
@@ -141,7 +153,7 @@ void shrewd_basic_reflect_ref_dispose(shrewd_basic_reflect_ref_t *ref);
  * Write @p value and re-run subscribed effects (synchronously).
  * @p size must match the ref width (REFLECT_MISMATCH otherwise).
  */
-int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *value, size_t size);
+int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *value);
 
 /**
  * Read the current value AND register the running effect as a
@@ -157,6 +169,12 @@ int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *va
 const void *shrewd_basic_reflect_ref_get(shrewd_basic_reflect_ref_t *ref);
 
 /* --- scalar shortcuts: skip the sizeof/cast ceremony ------------------- */
+
+/**
+ * 按 C 字符串写入:拷到 NUL 为止,**剩下的零填充**到 ref 的宽度。
+ * 给字符数组类型的 ref 用;`ref_set` 对 CHAR kind 也是这个行为。
+ */
+int shrewd_basic_reflect_ref_set_str(shrewd_basic_reflect_ref_t *ref, const char *text);
 
 /** Write an `int32_t`. @return `SHREWD_BASIC_ERR_REFLECT_MISMATCH` if the ref is not 4 bytes. */
 int shrewd_basic_reflect_ref_set_i32(shrewd_basic_reflect_ref_t *ref, int32_t value);
@@ -192,8 +210,15 @@ void shrewd_basic_reflect_effect_dispose(shrewd_basic_reflect_effect_t *effect);
 int shrewd_basic_reflect_computed_init(shrewd_basic_reflect_computed_t *computed,
                                        shrewd_basic_reflect_computed_fn fn,
                                        void *ctx,
-                                       void *slot,
-                                       size_t size);
+                                       const shrewd_basic_reflect_type_t *type,
+                                       void *slot);
+
+/** 逃生舱:结果值不带类型(校验/打印/深拷贝都享受不到)。 */
+int shrewd_basic_reflect_computed_init_raw(shrewd_basic_reflect_computed_t *computed,
+                                           shrewd_basic_reflect_computed_fn fn,
+                                           void *ctx,
+                                           void *slot,
+                                           size_t size);
 
 /**
  * 停掉派生:退订依赖,并 `ref_dispose` 掉它的结果 ref(`own` 的数据一起还)。

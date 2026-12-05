@@ -100,7 +100,7 @@ static void loop_fx(void *ctx) {
     ++g_loop_runs;
     if (7 != v) {
         int32_t next = 7;
-        (void)shrewd_basic_reflect_ref_set(x, &next, sizeof(next));
+        (void)shrewd_basic_reflect_ref_set(x, &next);
     }
 }
 
@@ -121,10 +121,10 @@ int main(void) {
         int32_t b_storage = 2;
         expect("ref init a",
                SHREWD_BASIC_ERR_OK
-                   == shrewd_basic_reflect_ref_bind(&a, &a_storage, sizeof(a_storage)));
+                   == shrewd_basic_reflect_ref_bind_raw(&a, &a_storage, sizeof(a_storage)));
         expect("ref init b",
                SHREWD_BASIC_ERR_OK
-                   == shrewd_basic_reflect_ref_bind(&b, &b_storage, sizeof(b_storage)));
+                   == shrewd_basic_reflect_ref_bind_raw(&b, &b_storage, sizeof(b_storage)));
         s.a = &a;
         s.b = &b;
         s.out = &out;
@@ -135,11 +135,14 @@ int main(void) {
                SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_effect_init(&fx, sum_two, &s));
         expect("effect first run", (1 == runs) && (3 == out));
         v = 10;
-        expect("set a", SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set(&a, &v, sizeof(v)));
+        expect("set a", SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set(&a, &v));
         expect("effect reran", (2 == runs) && (12 == out));
-        expect("set size mismatch",
-               SHREWD_BASIC_ERR_REFLECT_MISMATCH
-                   == shrewd_basic_reflect_ref_set(&a, &v, sizeof(v) - 1));
+        /* 宽度现在从 type 来,不再由调用方填 —— 少一个能填错的地方。
+           这里只验「参数不对照样拒」,**不能真写** —— 写一次计数器就错位。 */
+        expect("set NULL ref rejected",
+               SHREWD_BASIC_ERR_ARG_INVALID == shrewd_basic_reflect_ref_set(NULL, &v));
+        expect("set NULL value rejected",
+               SHREWD_BASIC_ERR_ARG_INVALID == shrewd_basic_reflect_ref_set(&a, NULL));
 
         /* Fan-out + dispose (each effect gets its own context). */
         {
@@ -151,13 +154,12 @@ int main(void) {
             expect("effect2 init",
                    SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_effect_init(&fx2, sum_two, &s2));
             v = 20;
-            expect("set fan",
-                   SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set(&a, &v, sizeof(v)));
+            expect("set fan", SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set(&a, &v));
             expect("both consumers", (3 == runs) && (22 == out) && (2 == runs2) && (22 == out2));
             shrewd_basic_reflect_effect_dispose(&fx2);
             v = 30;
             expect("set after dispose",
-                   SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set(&a, &v, sizeof(v)));
+                   SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set(&a, &v));
             expect("disposed stayed quiet", (2 == runs2) && (4 == runs) && (32 == out));
         }
 
@@ -173,17 +175,17 @@ int main(void) {
                    SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_effect_init(&bfx, branch_fx, pair));
             expect("branch first", 1 == g_branch_runs);
             v = 0;
-            (void)shrewd_basic_reflect_ref_set(&a, &v, sizeof(v)); /* branch: a only */
+            (void)shrewd_basic_reflect_ref_set(&a, &v); /* branch: a only */
             expect("branch a only", 2 == g_branch_runs);
             before = g_branch_runs;
             v = 5;
-            (void)shrewd_basic_reflect_ref_set(&b, &v, sizeof(v)); /* b untracked here */
+            (void)shrewd_basic_reflect_ref_set(&b, &v); /* b untracked here */
             expect("branch untracked b", before == g_branch_runs);
             v = 1;
-            (void)shrewd_basic_reflect_ref_set(&a, &v, sizeof(v)); /* now b is read */
+            (void)shrewd_basic_reflect_ref_set(&a, &v); /* now b is read */
             before = g_branch_runs;
             v = 9;
-            (void)shrewd_basic_reflect_ref_set(&b, &v, sizeof(v));
+            (void)shrewd_basic_reflect_ref_set(&b, &v);
             expect("branch tracked b", g_branch_runs > before);
             shrewd_basic_reflect_effect_dispose(&bfx);
         }
@@ -198,12 +200,12 @@ int main(void) {
             shrewd_basic_reflect_effect_t consumer;
             expect("computed c1",
                    SHREWD_BASIC_ERR_OK
-                       == shrewd_basic_reflect_computed_init(
-                           &c1, sum_fn, &s, &c1_storage, sizeof(c1_storage)));
+                       == shrewd_basic_reflect_computed_init_raw(
+                           &c1, sum_fn, &s, &c1_storage, sizeof(int32_t)));
             expect("computed c2",
                    SHREWD_BASIC_ERR_OK
-                       == shrewd_basic_reflect_computed_init(
-                           &c2, double_fn, &c1_ptr, &c2_storage, sizeof(c2_storage)));
+                       == shrewd_basic_reflect_computed_init_raw(
+                           &c2, double_fn, &c1_ptr, &c2_storage, sizeof(int32_t)));
             g_seen_runs = 0;
             g_seen = 0;
             expect("consumer init",
@@ -211,7 +213,7 @@ int main(void) {
                        == shrewd_basic_reflect_effect_init(&consumer, see_value, &c2.ref));
             expect("chain first", (1 == g_seen_runs) && (g_seen == 2 * (1 + 9))); /* a=1, b=9 */
             v = 40;
-            (void)shrewd_basic_reflect_ref_set(&a, &v, sizeof(v)); /* a: 30 -> 40 */
+            (void)shrewd_basic_reflect_ref_set(&a, &v); /* a: 30 -> 40 */
             expect("chain propagated", (2 == g_seen_runs) && (g_seen == 2 * (40 + 9)));
             shrewd_basic_reflect_effect_dispose(&consumer);
             shrewd_basic_reflect_computed_dispose(&c1);
@@ -229,7 +231,7 @@ int main(void) {
                            &w, &a, watch_cb, NULL, &memo, sizeof(memo)));
             expect("watch silent on init", 0 == g_watch_calls);
             v = 77;
-            (void)shrewd_basic_reflect_ref_set(&a, &v, sizeof(v));
+            (void)shrewd_basic_reflect_ref_set(&a, &v);
             expect("watch fired",
                    (1 == g_watch_calls) && (40 == g_watch_old) && (77 == g_watch_new));
             shrewd_basic_reflect_watch_dispose(&w);
@@ -243,7 +245,7 @@ int main(void) {
             g_loop_runs = 0;
             expect("loop ref init",
                    SHREWD_BASIC_ERR_OK
-                       == shrewd_basic_reflect_ref_bind(&x, &x_storage, sizeof(x_storage)));
+                       == shrewd_basic_reflect_ref_bind_raw(&x, &x_storage, sizeof(x_storage)));
             expect("loop effect",
                    SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_effect_init(&lfx, loop_fx, &x));
             expect("loop converged", (2 == g_loop_runs) && (7 == x_storage));

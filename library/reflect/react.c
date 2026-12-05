@@ -133,25 +133,44 @@ size_t shrewd_basic_reflect_ref_size(const shrewd_basic_reflect_ref_t *ref) {
     return (NULL != ref) ? ref->size : 0;
 }
 
-int shrewd_basic_reflect_ref_bind(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size) {
-    if ((NULL == ref) || (NULL == slot) || (0 == size)) {
+int shrewd_basic_reflect_ref_bind(shrewd_basic_reflect_ref_t *ref,
+                                  const shrewd_basic_reflect_type_t *type,
+                                  void *slot) {
+    if ((NULL == ref) || (NULL == slot) || (NULL == type) || (0 == type->sb_refl_size)) {
         return SHREWD_BASIC_ERR_ARG_INVALID;
     }
+    ref->type = type;
     ref->slot = slot;
-    ref->size = size;
+    ref->size = type->sb_refl_size;
     ref->react_subs = NULL; /* 初始化:清订阅链。保留订阅的是 rebind */
     ref->react_owned = 0;
     return SHREWD_BASIC_ERR_OK;
 }
 
-int shrewd_basic_reflect_ref_own(shrewd_basic_reflect_ref_t *ref, size_t size) {
-    if ((NULL == ref) || (0 == size)) {
+int shrewd_basic_reflect_ref_bind_raw(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size) {
+    if ((NULL == ref) || (NULL == slot) || (0 == size)) {
         return SHREWD_BASIC_ERR_ARG_INVALID;
     }
+    /* 逃生舱:type 给 NULL —— 就是一坨字节,没有校验/打印/深拷贝。 */
+    ref->type = NULL;
+    ref->slot = slot;
+    ref->size = size;
+    ref->react_subs = NULL;
+    ref->react_owned = 0;
+    return SHREWD_BASIC_ERR_OK;
+}
+
+int shrewd_basic_reflect_ref_own(shrewd_basic_reflect_ref_t *ref,
+                                 const shrewd_basic_reflect_type_t *type) {
+    if ((NULL == ref) || (NULL == type) || (0 == type->sb_refl_size)) {
+        return SHREWD_BASIC_ERR_ARG_INVALID;
+    }
+    size_t size = type->sb_refl_size;
     void *slot = NULL;
     if (SHREWD_BASIC_ERR_OK != shrewd_basic_platform_calloc(&slot, 1, size)) {
         return SHREWD_BASIC_ERR_MEM_NOMEM;
     }
+    ref->type = type;
     ref->slot = slot;
     ref->size = size;
     ref->react_subs = NULL;
@@ -159,12 +178,9 @@ int shrewd_basic_reflect_ref_own(shrewd_basic_reflect_ref_t *ref, size_t size) {
     return SHREWD_BASIC_ERR_OK;
 }
 
-int shrewd_basic_reflect_ref_rebind(shrewd_basic_reflect_ref_t *ref, void *slot, size_t size) {
-    if ((NULL == ref) || (NULL == slot) || (0 == size)) {
+int shrewd_basic_reflect_ref_rebind(shrewd_basic_reflect_ref_t *ref, void *slot) {
+    if ((NULL == ref) || (NULL == slot)) {
         return SHREWD_BASIC_ERR_ARG_INVALID;
-    }
-    if (size != ref->size) {
-        return SHREWD_BASIC_ERR_REFLECT_MISMATCH; /* 宽度是 ref 身份的一部分 */
     }
     if (0 != ref->react_owned) {
         return SHREWD_BASIC_ERR_ARG_INVALID; /* own 的存储归自己,没有"改指向" */
@@ -187,22 +203,37 @@ void shrewd_basic_reflect_ref_dispose(shrewd_basic_reflect_ref_t *ref) {
     ref->size = 0;
 }
 
-int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *value, size_t size) {
-    if ((NULL == ref) || (NULL == value)) {
+int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *value) {
+    if ((NULL == ref) || (NULL == value) || (NULL == ref->slot)) {
         return SHREWD_BASIC_ERR_ARG_INVALID;
     }
-    if (size != ref->size) {
-        return SHREWD_BASIC_ERR_REFLECT_MISMATCH;
+    size_t size = ref->size;
+    /*
+     * **字符数组当 C 字符串写**:拷到 NUL 为止,剩下的零填充 —— 这就是
+     * "宽度从 type 来"之后白拿的能力,不用调用方自己 memset + strncpy。
+     */
+    if ((NULL != ref->type) && (SHREWD_BASIC_REFLECT_KIND_CHAR == ref->type->sb_refl_kind)) {
+        (void)memset(ref->slot, 0, size);
+        size_t n = 0;
+        while ((n + 1 < size) && (((const char *)value)[n] != '\0')) {
+            n += 1;
+        }
+        (void)memcpy(ref->slot, value, n);
+    } else {
+        memcpy(ref->slot, value, size);
     }
-    memcpy(ref->slot, value, size);
     react_ref_notify(ref);
     return SHREWD_BASIC_ERR_OK;
+}
+
+int shrewd_basic_reflect_ref_set_str(shrewd_basic_reflect_ref_t *ref, const char *text) {
+    return shrewd_basic_reflect_ref_set(ref, (NULL != text) ? (const void *)text : "");
 }
 
 /* --- 标量便捷:省掉 sizeof 和强转 ------------------------------------- */
 
 int shrewd_basic_reflect_ref_set_i32(shrewd_basic_reflect_ref_t *ref, int32_t value) {
-    return shrewd_basic_reflect_ref_set(ref, &value, sizeof(value));
+    return shrewd_basic_reflect_ref_set(ref, &value);
 }
 
 int32_t shrewd_basic_reflect_ref_get_i32(shrewd_basic_reflect_ref_t *ref) {
@@ -213,7 +244,7 @@ int32_t shrewd_basic_reflect_ref_get_i32(shrewd_basic_reflect_ref_t *ref) {
 }
 
 int shrewd_basic_reflect_ref_set_u32(shrewd_basic_reflect_ref_t *ref, uint32_t value) {
-    return shrewd_basic_reflect_ref_set(ref, &value, sizeof(value));
+    return shrewd_basic_reflect_ref_set(ref, &value);
 }
 
 uint32_t shrewd_basic_reflect_ref_get_u32(shrewd_basic_reflect_ref_t *ref) {
@@ -271,18 +302,36 @@ static void react_computed_run(void *ctx) {
     }
 }
 
-int shrewd_basic_reflect_computed_init(shrewd_basic_reflect_computed_t *computed,
-                                       shrewd_basic_reflect_computed_fn fn,
-                                       void *ctx,
-                                       void *slot,
-                                       size_t size) {
+int shrewd_basic_reflect_computed_init_raw(shrewd_basic_reflect_computed_t *computed,
+                                           shrewd_basic_reflect_computed_fn fn,
+                                           void *ctx,
+                                           void *slot,
+                                           size_t size) {
     int status = 0;
     if ((NULL == computed) || (NULL == fn)) {
         return SHREWD_BASIC_ERR_ARG_INVALID;
     }
     computed->fn = fn;
     computed->ctx = ctx;
-    status = shrewd_basic_reflect_ref_bind(&computed->ref, slot, size);
+    status = shrewd_basic_reflect_ref_bind_raw(&computed->ref, slot, size);
+    if (SHREWD_BASIC_ERR_OK != status) {
+        return status;
+    }
+    return shrewd_basic_reflect_effect_init(&computed->effect, react_computed_run, computed);
+}
+
+int shrewd_basic_reflect_computed_init(shrewd_basic_reflect_computed_t *computed,
+                                       shrewd_basic_reflect_computed_fn fn,
+                                       void *ctx,
+                                       const shrewd_basic_reflect_type_t *type,
+                                       void *slot) {
+    int status = 0;
+    if ((NULL == computed) || (NULL == fn)) {
+        return SHREWD_BASIC_ERR_ARG_INVALID;
+    }
+    computed->fn = fn;
+    computed->ctx = ctx;
+    status = shrewd_basic_reflect_ref_bind(&computed->ref, type, slot);
     if (SHREWD_BASIC_ERR_OK != status) {
         return status;
     }
