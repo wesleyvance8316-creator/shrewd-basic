@@ -2229,6 +2229,37 @@ int shrewd_basic_reflect_destroy_with(const shrewd_basic_reflect_allocator_t *al
     return status;
 }
 
+int shrewd_basic_reflect_copy_into(void *dst,
+                                   const void *src,
+                                   const shrewd_basic_reflect_type_t *type) {
+    if ((NULL == dst) || (NULL == src) || (NULL == type)) {
+        return SHREWD_BASIC_ERR_ARG_INVALID;
+    }
+    const shrewd_basic_reflect_ops_t *ops = type->sb_refl_ops;
+    if ((NULL != ops) && (NULL != ops->copy_into)) {
+        return ops->copy_into(dst, src);
+    }
+    if ((NULL != ops) && (NULL != ops->copy)) {
+        /* 只说了"怎么克隆出新对象",没说"怎么写进已有内存" —— 拒,不猜。 */
+        return SHREWD_BASIC_ERR_REFLECT_NOT_SUPPORTED;
+    }
+    if ((SHREWD_BASIC_REFLECT_KIND_STRUCT != type->sb_refl_kind)
+        && (SHREWD_BASIC_REFLECT_KIND_ARRAY != type->sb_refl_kind)) {
+        memcpy(dst, src, type->sb_refl_size);
+        return SHREWD_BASIC_ERR_OK;
+    }
+    /* 通用:逐字段克隆,根写进 dst —— `reflect_copy_value` 本来就是这个形状。 */
+    shrewd_basic_rbtree_t *map = NULL;
+    int status = shrewd_basic_rbtree_create(reflect_cmp_addr, NULL, &map);
+    if (SHREWD_BASIC_ERR_OK != status) {
+        return status;
+    }
+    status
+        = reflect_copy_value(type, (const unsigned char *)src, (unsigned char *)dst, map, NULL, 0);
+    (void)shrewd_basic_rbtree_destroy(map);
+    return status;
+}
+
 int shrewd_basic_reflect_release(void *object, const shrewd_basic_reflect_type_t *type) {
     if ((NULL == object) || (NULL == type)) {
         return SHREWD_BASIC_ERR_ARG_INVALID;

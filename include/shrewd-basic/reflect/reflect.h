@@ -179,6 +179,12 @@ struct shrewd_basic_reflect_ops {
     /** Release an object produced by @c copy (or an equivalent owner). */
     void (*destroy)(void *pointee);
     /**
+     * **克隆写进已有内存**:把 @p src 的内容(含它持有的指针目标)克隆进
+     * @p dst —— @p dst 的内存归调用方,不是它分配的。**与 `copy` 的区别只在
+     * 根**:copy 克隆出新分配的根,copy_into 写进给定的根。
+     */
+    int (*copy_into)(void *dst, const void *src);
+    /**
      * **就地释放**:放掉 @p pointee 持有的一切(克隆来的目标、分配的缓冲),
      * **但不放 @p pointee 本身** —— 它是 `destroy` 去掉"放对象本身"的那一半。
      *
@@ -1632,6 +1638,20 @@ int shrewd_basic_reflect_destroy(void *object, const shrewd_basic_reflect_type_t
  * 之后对象处于**已释放**状态,可以直接再写入。
  */
 int shrewd_basic_reflect_release(void *object, const shrewd_basic_reflect_type_t *type);
+
+/**
+ * **克隆写进已有内存**:@p dst 是调用方持有的(栈上 / 内嵌 / 定长槽位),
+ * 内容(含指针目标)从 @p src 克隆过来 —— 两边各自独立。
+ *
+ * 与 `shrewd_basic_reflect_copy()` 的区别只在**根**:那个克隆出新分配的根,
+ * 这个写进给定的根。**没有 `ops->copy_into` 的类型**按通用规则逐字段克隆;
+ * 只有 `ops->copy`、没有 `copy_into` 的类型拒 —— 它只说了怎么克隆出新对象。
+ *
+ * @p dst 若已有内容,先 `shrewd_basic_reflect_release()` 清掉,否则泄漏。
+ */
+int shrewd_basic_reflect_copy_into(void *dst,
+                                   const void *src,
+                                   const shrewd_basic_reflect_type_t *type);
 
 /** shrewd_basic_reflect_destroy() with an injected allocator. */
 int shrewd_basic_reflect_destroy_with(const shrewd_basic_reflect_allocator_t *alloc,

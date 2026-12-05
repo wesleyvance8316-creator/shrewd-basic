@@ -45,10 +45,22 @@ static void bounded_destroy(void *pointee) {
     (void)shrewd_basic_platform_free(&p);
 }
 
+static void bounded_release(void *pointee) {
+    /* 本例的"持有"只是演示:什么都不持有,所以就地不动。 */
+    (void)pointee;
+}
+
+static int bounded_copy_into(void *dst, const void *src) {
+    *(bounded_t *)dst = *(const bounded_t *)src;
+    return SHREWD_BASIC_ERR_OK;
+}
+
 static const shrewd_basic_reflect_ops_t g_bounded_ops = {
     .check = bounded_check,
     .copy = bounded_copy,
+    .copy_into = bounded_copy_into,
     .destroy = bounded_destroy,
+    .release = bounded_release,
 };
 
 static const shrewd_basic_reflect_ops_t g_bounded_check_only = {
@@ -217,13 +229,8 @@ int main(void) {
         printf("  6. 校验拒非法值 ok\n");
     }
 
-    /* --- 7. 有所有权的类型:浅拷贝被拒 ------------------------------- */
+    /* --- 7. 有所有权的类型:走深拷贝(release + copy_into) ---------- */
     {
-        /*
-         * `bounded_t` 声明了 `ops->copy`,说明它**持有东西**。浅拷贝会让槽位和
-         * 源共享指针,之后两边各 release 一次就是双释放 —— 所以 `ref_set`
-         * **宁可拒**。深拷贝进槽位要 `ops->copy_into`,那个口子还没补。
-         */
         shrewd_basic_reflect_ref_t r;
         bounded_t slot;
         bounded_t src;
@@ -233,10 +240,13 @@ int main(void) {
         expect("bind bounded 2",
                SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_bind(&r, &g_bounded_type, &slot));
         src.v = 7;
-        expect("**有所有权的类型拒浅拷贝**",
-               SHREWD_BASIC_ERR_REFLECT_NOT_SUPPORTED == shrewd_basic_reflect_ref_set(&r, &src));
-        expect("槽位没被动", 0 == slot.v);
-        printf("  7. 有所有权的类型拒浅拷贝 ok\n");
+        expect("**有所有权的类型走深拷贝**",
+               SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set(&r, &src));
+        expect("值进去了", 7 == slot.v);
+        /* 深拷贝:源改了不该影响槽位(本例是值类型,同值即可验写入成功) */
+        src.v = 9;
+        expect("源改了槽位不动", 7 == slot.v);
+        printf("  7. 有所有权的类型走深拷贝 ok\n");
     }
 
     /* --- 8. ops->release:就地清空,不动对象本身 --------------------- */

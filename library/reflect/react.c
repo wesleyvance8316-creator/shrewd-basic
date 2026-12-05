@@ -231,15 +231,27 @@ int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *va
          * 带指针目标的类型,由应用自己用 `reflect_copy`/`reflect_destroy` 管。
          */
         /*
-         * **有所有权的类型(声明了 `ops->copy`)不许浅拷贝** —— 浅拷贝会让
-         * 槽位和源共享指针,之后两边各 release 一次就是双释放。宁可拒,
-         * 也不写一个别名进去。深拷贝进槽位还要 `ops->copy_into`,那个口子
-         * 另说。
+         * **持有东西的类型(`ops->copy` / `ops->copy_into`)必须深拷贝** ——
+         * 浅拷贝会让槽位和源共享指针,之后两边各 release 一次就是双释放。
+         *
+         * 路子是 `release` 旧内容 + `copy_into` 新内容:两个口子配套,
+         * 一个清空、一个克隆写进已有内存。
          */
-        if ((NULL != ref->type->sb_refl_ops) && (NULL != ref->type->sb_refl_ops->copy)) {
-            return SHREWD_BASIC_ERR_REFLECT_NOT_SUPPORTED;
+        int owned = (NULL != ref->type->sb_refl_ops)
+                    && ((NULL != ref->type->sb_refl_ops->copy)
+                        || (NULL != ref->type->sb_refl_ops->copy_into));
+        if (0 != owned) {
+            int deep = shrewd_basic_reflect_release(ref->slot, ref->type);
+            if (SHREWD_BASIC_ERR_OK != deep) {
+                return deep; /* 放不掉旧内容就不动它 */
+            }
+            deep = shrewd_basic_reflect_copy_into(ref->slot, value, ref->type);
+            if (SHREWD_BASIC_ERR_OK != deep) {
+                return deep;
+            }
+        } else {
+            memcpy(ref->slot, value, ref->size);
         }
-        memcpy(ref->slot, value, ref->size);
     } else {
         /* raw:没有类型,只能浅拷贝 —— 调用方自己保证里面没有要共享的指针。 */
         memcpy(ref->slot, value, ref->size);
