@@ -38,6 +38,16 @@ target_link_libraries(shrewd-basic-react-tests
             shrewd-basic
             shrewd-basic-warnings)
 
+# typed ref:width 从 type 来、字符串零填充、own/dispose、raw 逃生舱、rebind。
+add_executable(shrewd-basic-ref-typed-tests test_ref_typed.c)
+
+target_link_libraries(shrewd-basic-ref-typed-tests
+        PRIVATE
+            shrewd-basic
+            shrewd-basic-warnings)
+
+add_test(NAME shrewd-basic.ref-typed COMMAND shrewd-basic-ref-typed-tests)
+
 # --- Data-format tests: built only for the enabled formats. ---
 
 if(SHREWD_BASIC_FORMAT_JSON)

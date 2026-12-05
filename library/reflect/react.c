@@ -207,27 +207,33 @@ int shrewd_basic_reflect_ref_set(shrewd_basic_reflect_ref_t *ref, const void *va
     if ((NULL == ref) || (NULL == value) || (NULL == ref->slot)) {
         return SHREWD_BASIC_ERR_ARG_INVALID;
     }
-    size_t size = ref->size;
-    /*
-     * **字符数组当 C 字符串写**:拷到 NUL 为止,剩下的零填充 —— 这就是
-     * "宽度从 type 来"之后白拿的能力,不用调用方自己 memset + strncpy。
-     */
-    if ((NULL != ref->type) && (SHREWD_BASIC_REFLECT_KIND_CHAR == ref->type->sb_refl_kind)) {
-        (void)memset(ref->slot, 0, size);
-        size_t n = 0;
-        while ((n + 1 < size) && (((const char *)value)[n] != '\0')) {
-            n += 1;
-        }
-        (void)memcpy(ref->slot, value, n);
-    } else {
-        memcpy(ref->slot, value, size);
-    }
+    memcpy(ref->slot, value, ref->size);
     react_ref_notify(ref);
     return SHREWD_BASIC_ERR_OK;
 }
 
+/*
+ * 按 C 字符串写:拷到 NUL 为止,**剩下的零填充**到 ref 的宽度,超长截断。
+ *
+ * 它对**任何够宽的 ref** 都成立 —— 不看 type。理由:reflect 的内置串类型
+ * (`string`/`string16`/`string32`)是**指针型**(size=8),不是定长字符数组;
+ * 而定长数组得由调用方用 reflect 宏声明。与其让 `ref_set` 去猜 kind,不如
+ * 把"写文本"这件事单独做成一个入口 —— **它就是那个零填充的写法**。
+ */
 int shrewd_basic_reflect_ref_set_str(shrewd_basic_reflect_ref_t *ref, const char *text) {
-    return shrewd_basic_reflect_ref_set(ref, (NULL != text) ? (const void *)text : "");
+    if ((NULL == ref) || (NULL == ref->slot)) {
+        return SHREWD_BASIC_ERR_ARG_INVALID;
+    }
+    size_t size = ref->size;
+    const char *src = (NULL != text) ? text : "";
+    (void)memset(ref->slot, 0, size);
+    size_t n = 0;
+    while ((n + 1 < size) && (src[n] != '\0')) {
+        n += 1;
+    }
+    (void)memcpy(ref->slot, src, n);
+    react_ref_notify(ref);
+    return SHREWD_BASIC_ERR_OK;
 }
 
 /* --- 标量便捷:省掉 sizeof 和强转 ------------------------------------- */

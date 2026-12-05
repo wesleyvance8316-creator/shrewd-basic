@@ -1,0 +1,152 @@
+/**
+ * @file test_ref_typed.c
+ * @brief **带 type 的 ref** 的单测。
+ *
+ * `test_react.c` 验的是响应式机制(订阅/通知/分支跟随),它走的是 `bind_raw`
+ * 逃生舱。**type 那一层一直没验** —— 这份补上:
+ *
+ *   1. 宽度从 type 来,调用方不填;
+ *   2. `own` 按 type 分配、`dispose` 释放;
+ *   3. **字符数组当 C 字符串写、自动零填充** —— 这是"宽度从 type 来"白拿的能力;
+ *   4. 超长截断(不许写越界);
+ *   5. `bind_raw` 逃生舱:type 为 NULL,宽度由调用方给;
+ *   6. `rebind` 保留 type 与订阅。
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "shrewd-basic/reflect/react.h"
+
+static int g_fail;
+
+static void expect(const char *what, int ok) {
+    if (!ok) {
+        g_fail += 1;
+        printf("  FAIL %s\n", what);
+    }
+}
+
+/* 一个订阅者,用来验 rebind 之后通知还在。 */
+static int g_runs;
+/* 必须**读** ref 才会订阅它 —— 不读就没有依赖边,通知自然收不到。 */
+static void bump(void *ctx) {
+    (void)shrewd_basic_reflect_ref_get((shrewd_basic_reflect_ref_t *)ctx);
+    g_runs += 1;
+}
+
+int main(void) {
+    /* --- 1. 宽度从 type 来 ------------------------------------------- */
+    {
+        shrewd_basic_reflect_ref_t r;
+        int32_t slot = 0;
+        memset(&r, 0, sizeof(r));
+        expect("bind int32",
+               SHREWD_BASIC_ERR_OK
+                   == shrewd_basic_reflect_ref_bind(&r, &shrewd_basic_reflect_int32, &slot));
+        expect("size comes from type", 4 == shrewd_basic_reflect_ref_size(&r));
+        expect("bind NULL type rejected",
+               SHREWD_BASIC_ERR_ARG_INVALID == shrewd_basic_reflect_ref_bind(&r, NULL, &slot));
+        expect("bind NULL slot rejected",
+               SHREWD_BASIC_ERR_ARG_INVALID
+                   == shrewd_basic_reflect_ref_bind(&r, &shrewd_basic_reflect_int32, NULL));
+        printf("  1. 宽度从 type 来 ok\n");
+    }
+
+    /* --- 2. own 按 type 分配、dispose 释放 --------------------------- */
+    {
+        shrewd_basic_reflect_ref_t r;
+        memset(&r, 0, sizeof(r));
+        expect("own int32",
+               SHREWD_BASIC_ERR_OK
+                   == shrewd_basic_reflect_ref_own(&r, &shrewd_basic_reflect_int32));
+        expect("own width", 4 == shrewd_basic_reflect_ref_size(&r));
+        expect("own set", SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set_i32(&r, 42));
+        expect("own get", 42 == shrewd_basic_reflect_ref_get_i32(&r));
+        shrewd_basic_reflect_ref_dispose(&r);
+        expect("dispose 后宽度归零", 0 == shrewd_basic_reflect_ref_size(&r));
+        expect("dispose 后写不进去",
+               SHREWD_BASIC_ERR_ARG_INVALID == shrewd_basic_reflect_ref_set_i32(&r, 1));
+        printf("  2. own / dispose ok\n");
+    }
+
+    /* --- 3. 字符串写入:零填充 + 截断 --------------------------------- */
+    {
+        shrewd_basic_reflect_ref_t r;
+        char slot[32];
+        memset(&r, 0, sizeof(r));
+        memset(slot, 0xAA, sizeof(slot)); /* 预先弄脏,才能看出有没有清 */
+        /* 定长字符数组 reflect 没有内置类型(内置 `string32` 是**指针型**,
+           size=8)—— 所以这里走 raw:`ref_set_str` 对任何够宽的 ref 都成立。 */
+        expect("bind raw 32",
+               SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_bind_raw(&r, slot, sizeof(slot)));
+        expect("raw width", 32 == shrewd_basic_reflect_ref_size(&r));
+
+        expect("set short str",
+               SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set_str(&r, "hello"));
+        expect("文本到 NUL 为止", 0 == strcmp(slot, "hello"));
+        int clean = 1;
+        for (size_t i = 6; i < sizeof(slot); ++i) {
+            if (slot[i] != '\0') {
+                clean = 0;
+            }
+        }
+        expect("**剩余零填充**", clean);
+
+        /* 超长:截断,不许写越界 */
+        expect("set long str",
+               SHREWD_BASIC_ERR_OK
+                   == shrewd_basic_reflect_ref_set_str(
+                       &r, "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"));
+        expect("超长被截断", 31 == (int)strlen(slot));
+        printf("  3. 字符数组零填充 / 截断 ok\n");
+    }
+
+    /* --- 4. raw 逃生舱 ----------------------------------------------- */
+    {
+        shrewd_basic_reflect_ref_t r;
+        char blob[7];
+        memset(&r, 0, sizeof(r));
+        expect("bind_raw",
+               SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_bind_raw(&r, blob, sizeof(blob)));
+        expect("raw 宽度自己给", 7 == shrewd_basic_reflect_ref_size(&r));
+        char tmp[7] = {'1', '2', '3', '4', '5', '6', '7'};
+        expect("raw 没有 type 也照样写",
+               SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set(&r, tmp));
+        printf("  4. raw 逃生舱 ok\n");
+    }
+
+    /* --- 5. rebind 保留 type 与订阅 ---------------------------------- */
+    {
+        shrewd_basic_reflect_ref_t r;
+        shrewd_basic_reflect_effect_t fx;
+        int32_t a = 1, b = 2;
+        memset(&r, 0, sizeof(r));
+        memset(&fx, 0, sizeof(fx));
+        g_runs = 0;
+        expect("bind a",
+               SHREWD_BASIC_ERR_OK
+                   == shrewd_basic_reflect_ref_bind(&r, &shrewd_basic_reflect_int32, &a));
+        expect("effect init",
+               SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_effect_init(&fx, bump, &r));
+        expect("effect 跑了一次", 1 == g_runs);
+
+        expect("rebind to b", SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_rebind(&r, &b));
+        expect("rebind 后宽度不变", 4 == shrewd_basic_reflect_ref_size(&r));
+        expect("rebind 也通知", 2 == g_runs);
+
+        /* **订阅跟着走**:写 b 会响,写 a 不响 */
+        expect("set b", SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_set_i32(&r, 9));
+        expect("写 b 响", 3 == g_runs && 9 == b);
+        /* 换回去只该响一次,而且**a 不该被动** —— rebind 是换存储,不是拷数据。 */
+        expect("rebind back", SHREWD_BASIC_ERR_OK == shrewd_basic_reflect_ref_rebind(&r, &a));
+        expect("a 没被动", 1 == a);
+        printf("  5. rebind 保留 type 与订阅 ok\n");
+    }
+
+    if (0 != g_fail) {
+        printf("test_ref_typed: FAILED (%d)\n", g_fail);
+        return 1;
+    }
+    printf("test_ref_typed: ok\n");
+    return 0;
+}

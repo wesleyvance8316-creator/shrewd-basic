@@ -171,8 +171,11 @@ const void *shrewd_basic_reflect_ref_get(shrewd_basic_reflect_ref_t *ref);
 /* --- scalar shortcuts: skip the sizeof/cast ceremony ------------------- */
 
 /**
- * 按 C 字符串写入:拷到 NUL 为止,**剩下的零填充**到 ref 的宽度。
- * 给字符数组类型的 ref 用;`ref_set` 对 CHAR kind 也是这个行为。
+ * 按 C 字符串写入:拷到 NUL 为止,**剩下的零填充**到 ref 的宽度,超长截断。
+ *
+ * **对任何够宽的 ref 都成立,不看 type** —— 它就是"写文本"的入口。内置串类型
+ * (`string`/`string16`/`string32`)是**指针型**,定长字符数组得调用方自己声明,
+ * 所以不该让 `ref_set` 去猜 kind。
  */
 int shrewd_basic_reflect_ref_set_str(shrewd_basic_reflect_ref_t *ref, const char *text);
 
